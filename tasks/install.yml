@@ -7,6 +7,7 @@
 # on different versions until the next reboot.
 - name: Decide whether to install or upgrade ZFS
   ansible.builtin.set_fact:
+    zfs_fresh_install: "{{ 'zfs' not in ansible_facts.packages }}"
     zfs_install: "{{ zfs_upgrade | bool or 'zfs' not in ansible_facts.packages }}"
 
 - name: Install or upgrade ZFS
@@ -40,10 +41,16 @@
         dnf config-manager --enable {{ zfs_repository | quote }}
       changed_when: false
 
+    # A fresh install needs the module for the running kernel right away. An
+    # upgrade does not: the old module stays loaded until the reboot, and
+    # pre-reboot.yml builds the new one for the kernel the host boots next.
+    # kernel-devel for the running kernel is often gone from the mirrors by
+    # then, which only carry the current AlmaLinux minor release.
     - name: Install kernel-devel matching the running kernel
       ansible.builtin.dnf:
         name: "kernel-devel-{{ ansible_facts['kernel'] }}"
         state: present
+      when: zfs_fresh_install | bool
 
     # Older versions of this role installed kmod-zfs, which requires zfs of the
     # same version and conflicts with zfs-dkms. Upgrading zfs and installing
@@ -59,11 +66,12 @@
 
 # dkms.service builds missing modules for the booted kernel at startup. It is
 # the fallback when a kernel update did not build ZFS for the new kernel.
-# Hosts that keep kmod-zfs have no dkms.
+# Hosts that keep kmod-zfs have no dkms. During an upgrade it is only enabled:
+# starting it would build for the running kernel, which may lack kernel-devel.
 - name: Enable and start dkms service
   ansible.builtin.systemd:
     name: dkms.service
-    state: started
+    state: "{{ omit if zfs_install | bool and not zfs_fresh_install | bool else 'started' }}"
     enabled: true
   when: zfs_install | bool or 'zfs-dkms' in ansible_facts.packages
 
