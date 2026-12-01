@@ -3,6 +3,13 @@
 # Set a versioned repository such as zfs-2.4 to keep hosts on one release line.
 zfs_repository: zfs-latest
 
+# Whether to bring an existing ZFS installation to the newest version in zfs_repository.
+# With false, hosts that already have the zfs package keep their packages and repositories,
+# and only hosts without ZFS get it installed. Set it to true in the run that also reboots
+# the host, so that the new module is loaded right away. On hosts with kmod-zfs, true
+# replaces it with zfs-dkms.
+zfs_upgrade: false
+
 zfs_module_parameters:
   l2arc_headroom: 12
   l2arc_write_max: 1000000000
