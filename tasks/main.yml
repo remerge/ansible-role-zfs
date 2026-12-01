@@ -5,3 +5,4 @@
 - name: Create ZFS pools
   ansible.builtin.include_tasks: create-pool.yml
   with_dict: "{{ zpools | default({}, true) }}"
+  when: zfs_module_available | bool

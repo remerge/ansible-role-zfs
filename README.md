@@ -30,6 +30,14 @@ With `zfs_upgrade: true` the role switches to `zfs_repository`, upgrades `zfs`
 and `zfs-dkms` to the newest version there, and on hosts with `kmod-zfs`
 replaces it with `zfs-dkms` in the same transaction.
 
+A run with `zfs_upgrade: true` never builds the module for the running kernel,
+also on a host that gets ZFS for the first time: AlmaLinux mirrors keep
+`kernel-devel` only for the current minor release, and the reboot that follows
+needs the module for the next kernel instead (`pre-reboot` builds it). On such
+a fresh install the role loads no module, starts no tuning and creates no pools
+until a module exists for the running kernel; the module loads at boot, and
+the next run creates the pools.
+
 ## Checks Around a Reboot
 
 Two task files guard a reboot. Include them from the playbook that reboots:
