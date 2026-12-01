@@ -5,6 +5,31 @@ Install and configure ZFS kernel modules and pools with Ansible.
 The [Contributing Guide](CONTRIBUTING.md) explains how to work with and
 contribute to this repository.
 
+## Installing and Upgrading ZFS
+
+The role installs `zfs` and `zfs-dkms` from the zfs-release repository named in
+`zfs_repository` (default `zfs-latest`) on hosts that do not have the `zfs`
+package yet.
+
+On hosts that already have ZFS, the role leaves the packages and repositories
+alone unless `zfs_upgrade` is true. Upgrading replaces the userspace tools
+while the old kernel module stays loaded until the next reboot, so set
+`zfs_upgrade` only in the run that also reboots the host, with the checks below
+around the reboot:
+
+```yaml
+- name: Setup storage
+  hosts: all
+  roles:
+    - role: remerge.zfs
+      vars:
+        zfs_upgrade: "{{ 'update' in ansible_run_tags }}"
+```
+
+With `zfs_upgrade: true` the role switches to `zfs_repository`, upgrades `zfs`
+and `zfs-dkms` to the newest version there, and on hosts with `kmod-zfs`
+replaces it with `zfs-dkms` in the same transaction.
+
 ## Checks Around a Reboot
 
 Two task files guard a reboot. Include them from the playbook that reboots:

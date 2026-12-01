@@ -2,59 +2,70 @@
 - name: Gather package facts
   ansible.builtin.package_facts:
 
-# dnf downloads the package from the URL on every call, even when it is
-# installed, so the task runs only when zfs-release 3-0 is missing.
-- name: Install zfs-release package
-  ansible.builtin.dnf:
-    name: "https://zfsonlinux.org/epel/zfs-release-3-0.el{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
-    disable_gpg_check: true
-    state: present
-  when: >-
-    ansible_facts.packages['zfs-release'] | default([])
-    | selectattr('version', 'equalto', '3')
-    | selectattr('release', 'match', '0\\.')
-    | list | length == 0
+# A run that does not upgrade leaves an existing ZFS installation alone:
+# switching packages under a loaded module leaves userspace and kernel module
+# on different versions until the next reboot.
+- name: Decide whether to install or upgrade ZFS
+  ansible.builtin.set_fact:
+    zfs_install: "{{ zfs_upgrade | bool or 'zfs' not in ansible_facts.packages }}"
 
-# rpm keeps a zfs.repo that dnf config-manager edited and writes the one of the
-# new zfs-release next to it as zfs.repo.rpmnew. The kept file lacks the
-# repositories added since (zfs-latest, zfs-2.4, ...), and the next task sets
-# the enabled flags anyway.
-- name: Replace a zfs.repo kept from an older zfs-release
-  ansible.builtin.command:
-    cmd: mv -f /etc/yum.repos.d/zfs.repo.rpmnew /etc/yum.repos.d/zfs.repo
-    removes: /etc/yum.repos.d/zfs.repo.rpmnew
+- name: Install or upgrade ZFS
+  when: zfs_install | bool
+  block:
+    # dnf downloads the package from the URL on every call, even when it is
+    # installed, so the task runs only when zfs-release 3-0 is missing.
+    - name: Install zfs-release package
+      ansible.builtin.dnf:
+        name: "https://zfsonlinux.org/epel/zfs-release-3-0.el{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+        disable_gpg_check: true
+        state: present
+      when: >-
+        ansible_facts.packages['zfs-release'] | default([])
+        | selectattr('version', 'equalto', '3')
+        | selectattr('release', 'match', '0\\.')
+        | list | length == 0
 
-- name: Switch to zfs repository
-  ansible.builtin.shell: |
-    dnf config-manager --disable 'zfs*'
-    dnf config-manager --enable {{ zfs_repository | quote }}
-  changed_when: false
+    # rpm keeps a zfs.repo that dnf config-manager edited and writes the one of
+    # the new zfs-release next to it as zfs.repo.rpmnew. The kept file lacks the
+    # repositories added since (zfs-latest, zfs-2.4, ...), and the next task
+    # sets the enabled flags anyway.
+    - name: Replace a zfs.repo kept from an older zfs-release
+      ansible.builtin.command:
+        cmd: mv -f /etc/yum.repos.d/zfs.repo.rpmnew /etc/yum.repos.d/zfs.repo
+        removes: /etc/yum.repos.d/zfs.repo.rpmnew
 
-- name: Install kernel-devel matching the running kernel
-  ansible.builtin.dnf:
-    name: "kernel-devel-{{ ansible_facts['kernel'] }}"
-    state: present
+    - name: Switch to zfs repository
+      ansible.builtin.shell: |
+        dnf config-manager --disable 'zfs*'
+        dnf config-manager --enable {{ zfs_repository | quote }}
+      changed_when: false
 
-# Older versions of this role installed kmod-zfs, which requires zfs of the
-# same version and conflicts with zfs-dkms. Upgrading zfs and installing
-# zfs-dkms with allowerasing removes kmod-zfs in the same transaction, so a
-# failed install leaves the old packages in place. Hosts without kmod-zfs keep
-# their installed version.
-- name: Install zfs package
-  ansible.builtin.dnf:
-    name:
-      - zfs
-      - zfs-dkms
-    state: "{{ 'latest' if 'kmod-zfs' in ansible_facts.packages else 'present' }}"
-    allowerasing: true
+    - name: Install kernel-devel matching the running kernel
+      ansible.builtin.dnf:
+        name: "kernel-devel-{{ ansible_facts['kernel'] }}"
+        state: present
+
+    # Older versions of this role installed kmod-zfs, which requires zfs of the
+    # same version and conflicts with zfs-dkms. Upgrading zfs and installing
+    # zfs-dkms with allowerasing removes kmod-zfs in the same transaction, so a
+    # failed install leaves the old packages in place.
+    - name: Install zfs package
+      ansible.builtin.dnf:
+        name:
+          - zfs
+          - zfs-dkms
+        state: "{{ 'latest' if zfs_upgrade | bool else 'present' }}"
+        allowerasing: true
 
 # dkms.service builds missing modules for the booted kernel at startup. It is
 # the fallback when a kernel update did not build ZFS for the new kernel.
+# Hosts that keep kmod-zfs have no dkms.
 - name: Enable and start dkms service
   ansible.builtin.systemd:
     name: dkms.service
     state: started
     enabled: true
+  when: zfs_install | bool or 'zfs-dkms' in ansible_facts.packages
 
 - name: Load zfs kernel module
   community.general.modprobe:
