@@ -61,6 +61,8 @@ Two task files guard a reboot. Include them from the playbook that reboots:
   builds the ZFS module for it with DKMS if it is missing or older than the
   installed `zfs` package, and fails the host if that still leaves no matching
   module. It also fails if a pool is not ONLINE, and records the imported pools.
+  Without a loaded module (a fresh install in an upgrade run) there are no
+  pools to check, and it skips that part.
 - `post-reboot` fails the host if the loaded module does not match the `zfs`
   package, if a pool from before the reboot is not imported, or if a pool is
   not ONLINE.

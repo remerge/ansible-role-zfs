@@ -63,12 +63,21 @@
           Rebooting would leave the host without its pools.
         quiet: true
 
+    # A fresh install in an upgrade run has no module for the running kernel
+    # (install.yml), so no pool can be imported and zpool would fail trying to
+    # load the module. post-reboot.yml then expects no pools from before.
+    - name: Check whether the ZFS module is loaded
+      ansible.builtin.stat:
+        path: /sys/module/zfs
+      register: zfs_module_loaded
+
     - name: List imported pools and their health
       ansible.builtin.command:
         cmd: zpool list -H -o name,health
       register: zfs_pools_before_reboot
       changed_when: false
       check_mode: false
+      when: zfs_module_loaded.stat.exists
 
     - name: Assert all pools are online
       ansible.builtin.assert:
@@ -76,3 +85,4 @@
           - zfs_pools_before_reboot.stdout_lines | reject('match', '^\\S+\\tONLINE$') | list | length == 0
         fail_msg: "Pools are not online, not rebooting: {{ zfs_pools_before_reboot.stdout_lines | reject('match', '^\\S+\\tONLINE$') | join(', ') }}"
         quiet: true
+      when: zfs_module_loaded.stat.exists
